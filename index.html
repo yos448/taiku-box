@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="体育ボックス">
+<meta name="theme-color" content="#1d4f91">
+<title>体育ボックス</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 体育館の元気さ。4年生が一人で迷わず使える大きなボタン
+   IDEA: 体育倉庫の「番号つきの棚（げた箱）」。1人ずつの箱に動画が3本まで入る
+   PICTURE: 先生画面は番号つきの棚がずらり。子ども画面は大きな番号パッドとカメラ
+   COLOUR/TYPE: マットの青＋とび箱の赤＋床の木目色。M PLUS Rounded 1c
+   LAYOUT: iPad縦横どちらでも1カラム中心、先生の棚はグリッド */
+:root{--mat:#1d4f91;--mat-d:#143a6c;--red:#d9452b;--wood:#f3e2c3;--wood-d:#e2c796;--ink:#1d2433;--sub:#5b6478;--card:#fff;--line:#e4d6bb;--ok:#2e8b57}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{background:var(--wood);color:var(--ink);font:17px/1.55 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif;overflow-x:clip;-webkit-user-select:none;user-select:none}
+button{font:inherit;cursor:pointer;border:none;color:inherit;background:none}
+button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--mat);color:#fff;display:flex;align-items:center;gap:12px;padding:12px max(4vw,16px);position:sticky;top:0;z-index:20;box-shadow:0 3px 0 var(--mat-d)}
+header h1{margin:0;font-size:24px;font-weight:800;flex:1;display:flex;align-items:center;gap:10px}
+header h1 svg{width:34px;height:34px}
+.chip{background:rgba(255,255,255,.16);padding:6px 14px;border-radius:99px;font-weight:800}
+.tbtn{background:rgba(255,255,255,.14);padding:8px 14px;border-radius:12px;font-size:15px;font-weight:800}
+main{max-width:1000px;margin:0 auto;padding:20px max(3vw,14px) 60px}
+.card{background:var(--card);border-radius:22px;padding:clamp(16px,3vw,28px);box-shadow:0 4px 0 var(--wood-d);margin-bottom:16px}
+h2{font-size:clamp(24px,3.4vw,32px);line-height:1.15;margin:0 0 14px;font-weight:800}
+.note{color:var(--sub);margin:6px 0}
+.btn{background:var(--mat);color:#fff;font-weight:800;font-size:20px;padding:16px 24px;border-radius:16px;box-shadow:0 5px 0 var(--mat-d);min-height:56px}
+.btn:active{transform:translateY(4px);box-shadow:0 1px 0 var(--mat-d)}
+.btn.red{background:var(--red);box-shadow:0 5px 0 #a53220}
+.btn.white{background:#fff;color:var(--mat);border:3px solid var(--mat);box-shadow:0 4px 0 var(--line)}
+.btn.big{font-size:26px;padding:22px 28px}
+.btn:disabled{opacity:.4}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.dots{display:inline-flex;gap:6px;vertical-align:middle}
+.dots i{width:16px;height:16px;border-radius:50%;border:3px solid var(--mat);display:block}
+.dots i.on{background:var(--red);border-color:var(--red)}
+</style>
+<header>
+  <h1><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="3" y="12" width="34" height="24" rx="4" fill="#fff"/><rect x="3" y="12" width="34" height="8" rx="3" fill="#d9452b"/><rect x="9" y="24" width="22" height="3" rx="1.5" fill="#1d4f91" opacity=".5"/><rect x="9" y="30" width="22" height="3" rx="1.5" fill="#1d4f91" opacity=".5"/><circle cx="20" cy="7" r="4" fill="#f3e2c3"/></svg>体育ボックス</h1>
+  <span class="chip hidden" id="who"></span>
+  <button class="tbtn" id="modeBtn">先生</button>
+</header>
+<main id="app"></main>
+
+<style>
+/* 番号パッド */
+.numview{font-size:clamp(64px,12vw,110px);font-weight:800;text-align:center;line-height:1;margin:6px 0 4px;color:var(--mat);font-variant-numeric:tabular-nums}
+.numview small{font-size:.35em;color:var(--ink);margin-left:6px}
+.pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-width:460px;margin:18px auto 0}
+.pad button{font-size:38px;font-weight:800;padding:16px 0;border-radius:18px;background:#fff;border:3px solid var(--line);box-shadow:0 4px 0 var(--line)}
+.pad button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--line)}
+.pad .go{background:var(--red);color:#fff;border-color:var(--red);box-shadow:0 4px 0 #a53220;font-size:28px}
+.pad .clr{font-size:22px}
+/* カメラ */
+.cam{position:relative;background:#000;border-radius:20px;overflow:hidden;aspect-ratio:16/10}
+.cam video{width:100%;height:100%;object-fit:contain;display:block}
+.cam .count{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(120px,24vw,200px);font-weight:800;color:#fff;text-shadow:0 6px 24px rgba(0,0,0,.6);pointer-events:none}
+.cam .rec{position:absolute;top:14px;left:14px;background:var(--red);color:#fff;font-weight:800;padding:6px 14px;border-radius:99px;font-size:20px}
+.camrow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-top:16px}
+.recbtn{width:104px;height:104px;border-radius:50%;background:#fff;border:7px solid var(--red);display:flex;align-items:center;justify-content:center;box-shadow:0 4px 0 var(--wood-d)}
+.recbtn i{width:64px;height:64px;background:var(--red);border-radius:50%;transition:all .2s}
+.recbtn.on i{width:38px;height:38px;border-radius:10px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{padding:10px 14px;border-radius:12px;background:#fff;border:3px solid var(--line);font-weight:800;font-size:17px}
+.seg button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.right{justify-self:end}
+/* プレーヤー */
+.player{background:#111a24;border-radius:20px;padding:10px;color:#fff}
+.vbox{background:#000;border-radius:14px;overflow:hidden}
+.vbox video{width:100%;max-height:58vh;display:block;background:#000}
+.seekrow{display:flex;align-items:center;gap:10px;margin:10px 6px}
+.seek{flex:1;accent-color:#f0a63a;height:34px}
+.ptime{font-variant-numeric:tabular-nums;font-size:15px;white-space:nowrap}
+.ctrl{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.pbtn{background:#2a3644;padding:14px 12px;border-radius:14px;font-size:18px;font-weight:800;flex:1;min-width:90px;min-height:52px}
+.pbtn.play{background:#f0a63a;color:#2a1700;flex:2}
+.pbtn.on{background:#fff;color:#111a24}
+</style>
+
+<style>
+/* 先生の棚 */
+.tabs{display:flex;gap:8px;margin-bottom:16px}
+.tabs button{flex:1;padding:14px;border-radius:16px;font-weight:800;font-size:18px;background:#fff;border:3px solid var(--line)}
+.tabs button.on{background:var(--mat);color:#fff;border-color:var(--mat)}
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px;background:#c99b5a;padding:12px;border-radius:18px;box-shadow:inset 0 0 0 6px #b98a49}
+.cubby{background:#fff8ea;border-radius:12px;padding:8px 8px 10px;text-align:left;position:relative;box-shadow:inset 0 -6px 0 #efdcb6;min-height:104px}
+.cubby .n{font-size:24px;font-weight:800;color:var(--mat)}
+.cubby .thumbs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin-top:6px}
+.cubby .thumbs span{aspect-ratio:1;border-radius:5px;background:#eadcc0;background-size:cover;background-position:center;display:block}
+.cubby .new{position:absolute;top:8px;right:8px;background:var(--red);color:#fff;font-size:13px;font-weight:800;padding:2px 8px;border-radius:99px}
+.cubby.empty{opacity:.55}
+.vlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.vitem{background:#fff;border:3px solid var(--line);border-radius:18px;overflow:hidden}
+.vitem.sel{border-color:var(--red)}
+.vitem .th{aspect-ratio:16/10;background:#222 center/cover;display:flex;align-items:center;justify-content:center;color:#fff;font-size:44px;width:100%}
+.vitem .meta{padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.tag{font-size:14px;font-weight:800;padding:3px 10px;border-radius:99px;background:#fdeae6;color:var(--red)}
+.tag.ok{background:#e3f3ea;color:var(--ok)}
+.field{font:inherit;font-size:20px;padding:12px 14px;border:3px solid var(--line);border-radius:12px;width:120px;background:#fff;color:var(--ink)}
+.bar{height:14px;background:var(--wood);border-radius:99px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--mat)}
+/* ダイアログ */
+.dlg{position:fixed;inset:0;background:rgba(20,28,40,.6);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}
+.dlg .card{max-width:520px;width:100%;margin:0;text-align:center}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 20px;border-radius:14px;font-weight:800;z-index:70}
+@media (max-width:600px){.camrow{grid-template-columns:1fr;justify-items:center}.right{justify-self:center}.pad button{font-size:32px}}
+</style>
+<div id="dlg" class="dlg hidden"></div>
+<div id="toast" class="toast hidden"></div>
+
+<script>
+{
+const MAX = 3;
+const app = document.getElementById("app");
+const who = document.getElementById("who");
+const modeBtn = document.getElementById("modeBtn");
+const dlg = document.getElementById("dlg");
+const toastEl = document.getElementById("toast");
+const LS = {
+  get(k){try{return localStorage.getItem(k)}catch(e){return null}},
+  set(k,v){try{localStorage.setItem(k,v)}catch(e){}},
+};
+const cfg = { size: Number(LS.get("tb_size")) || 35 };
+let stream = null, mode = "kid", num = 0;
+
+// ---------- 端末内の保存（IndexedDB） ----------
+let dbp = null;
+function db(){
+  if (!dbp) dbp = new Promise((res, rej) => {
+    const r = indexedDB.open("taiiku-box", 1);
+    r.onupgradeneeded = () => { const s = r.result.createObjectStore("videos", { keyPath: "id" }); s.createIndex("num", "num"); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  return dbp;
+}
+async function tx(mode, fn){
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction("videos", mode); const s = t.objectStore("videos");
+    const out = fn(s); t.oncomplete = () => res(out && out.result !== undefined ? out.result : out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  });
+}
+const allVideos = () => tx("readonly", (s) => s.getAll());
+const videosOf = async (n) => (await tx("readonly", (s) => s.index("num").getAll(n))).sort((a, b) => a.createdAt - b.createdAt);
+const putVideo = (v) => tx("readwrite", (s) => s.put(v));
+const delVideo = (id) => tx("readwrite", (s) => s.delete(id));
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
+
+// ---------- 小さな道具 ----------
+function el(tag, attrs = {}, ...kids){
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v; else if (k === "style") e.style.cssText = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return e;
+}
+function show(...n){ stopCam(); app.replaceChildren(...n); window.scrollTo(0, 0); }
+function stopCam(){ if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
+function dots(n){ return el("span", { class: "dots", "aria-label": n + "本" }, ...Array.from({ length: MAX }, (_, i) => el("i", { class: i < n ? "on" : "" }))); }
+function fmt(t){ const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; }
+function fmtT(s){ if (!isFinite(s)) s = 0; return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}.${Math.floor((s % 1) * 10)}`; }
+function toast(msg){ toastEl.textContent = msg; toastEl.classList.remove("hidden"); clearTimeout(toast.t); toast.t = setTimeout(() => toastEl.classList.add("hidden"), 2200); }
+function ask(title, body, okLabel, danger){
+  return new Promise((res) => {
+    const close = (v) => { dlg.classList.add("hidden"); dlg.replaceChildren(); res(v); };
+    dlg.replaceChildren(el("div", { class: "card" }, el("h2", {}, title), body ? el("p", { class: "note" }, body) : null,
+      el("div", { class: "row", style: "justify-content:center;margin-top:16px" },
+        el("button", { class: "btn white", onclick: () => close(false) }, "やめる"),
+        el("button", { class: "btn" + (danger ? " red" : ""), onclick: () => close(true) }, okLabel))));
+    dlg.classList.remove("hidden");
+  });
+}
+function beep(f = 880, d = 0.12){ try { const a = new (window.AudioContext || window.webkitAudioContext)(); const o = a.createOscillator(), g = a.createGain(); o.frequency.value = f; g.gain.value = 0.25; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + d); setTimeout(() => a.close(), 500); } catch (e) {} }
+
+// サムネイルを1枚つくる
+function makeThumb(blob){
+  return new Promise((res) => {
+    const v = document.createElement("video"); const url = URL.createObjectURL(blob);
+    let done = false; const fin = (x) => { if (!done) { done = true; URL.revokeObjectURL(url); res(x); } };
+    v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url;
+    v.addEventListener("loadeddata", () => { try { v.currentTime = Math.min(0.5, (v.duration || 1) / 2); } catch (e) { fin(null); } });
+    v.addEventListener("seeked", () => {
+      try { const c = document.createElement("canvas"); const w = 240, h = Math.round(w * (v.videoHeight || 9) / (v.videoWidth || 16)); c.width = w; c.height = h; c.getContext("2d").drawImage(v, 0, 0, w, h); fin(c.toDataURL("image/jpeg", 0.7)); } catch (e) { fin(null); }
+    });
+    v.addEventListener("error", () => fin(null)); setTimeout(() => fin(null), 4000);
+  });
+}
+
+// スロー・コマ送りつきプレーヤー
+function player(blob){
+  const url = URL.createObjectURL(blob);
+  const v = el("video", { playsinline: true, "webkit-playsinline": true, preload: "auto" });
+  v.muted = true; v.loop = true; v.src = url;
+  const seek = el("input", { type: "range", min: 0, max: 1000, value: 0, class: "seek", "aria-label": "いちをえらぶ" });
+  const time = el("span", { class: "ptime" }, "0:00.0");
+  const play = el("button", { class: "pbtn play" }, "▶ さいせい");
+  const sp = [[1, "ふつう"], [0.5, "スロー"], [0.25, "ちょうスロー"]]; let speed = 1;
+  const spB = sp.map(([s, l]) => el("button", { class: "pbtn" + (s === 1 ? " on" : ""), onclick: () => { speed = s; v.playbackRate = s; spB.forEach((b, i) => b.classList.toggle("on", sp[i][0] === s)); } }, l));
+  const dur = () => (isFinite(v.duration) ? v.duration : 0);
+  const step = (d) => { v.pause(); v.currentTime = Math.max(0, Math.min(dur(), v.currentTime + d / 30)); };
+  play.onclick = () => { if (v.paused) { v.playbackRate = speed; v.play(); } else v.pause(); };
+  v.addEventListener("click", () => play.onclick());
+  v.addEventListener("play", () => (play.textContent = "⏸ とめる"));
+  v.addEventListener("pause", () => (play.textContent = "▶ さいせい"));
+  v.addEventListener("timeupdate", () => { time.textContent = fmtT(v.currentTime) + " / " + fmtT(dur()); if (dur()) seek.value = Math.round(v.currentTime / dur() * 1000); });
+  v.addEventListener("loadedmetadata", () => { if (!isFinite(v.duration)) { const fix = () => { v.removeEventListener("timeupdate", fix); v.currentTime = 0; }; v.addEventListener("timeupdate", fix); v.currentTime = 1e9; } });
+  seek.addEventListener("input", () => { if (dur()) v.currentTime = seek.value / 1000 * dur(); });
+  const w = el("div", { class: "player" }, el("div", { class: "vbox" }, v), el("div", { class: "seekrow" }, seek, time),
+    el("div", { class: "ctrl" }, play, el("button", { class: "pbtn", onclick: () => step(-1) }, "◀ 1コマ"), el("button", { class: "pbtn", onclick: () => step(1) }, "1コマ ▶")),
+    el("div", { class: "ctrl" }, ...spB));
+  w.free = () => URL.revokeObjectURL(url);
+  return w;
+}
+
+// ================= 子ども =================
+async function numScreen(){
+  mode = "kid"; modeBtn.textContent = "先生"; who.classList.add("hidden"); num = 0;
+  let typed = "";
+  const view = el("div", { class: "numview" }, "－", el("small", {}, "ばん"));
+  const info = el("p", { class: "note", style: "text-align:center;min-height:28px" });
+  const draw = async () => {
+    view.firstChild.textContent = typed || "－";
+    const n = Number(typed);
+    if (n >= 1 && n <= cfg.size) {
+      try { const c = (await videosOf(n)).length; if (String(n) === typed) info.replaceChildren("フォルダ ", dots(c), ` ${c}/${MAX}`); } catch (e) { info.textContent = ""; }
+    } else info.textContent = typed ? `1〜${cfg.size}の番号を入れてね` : "";
+  };
+  const press = (d) => { if (typed.length < 2) { typed = (typed + d).replace(/^0+/, ""); draw(); } };
+  const go = () => { const n = Number(typed); if (n >= 1 && n <= cfg.size) { num = n; who.textContent = n + "ばん"; who.classList.remove("hidden"); camScreen(); } else { info.textContent = `1〜${cfg.size}の番号を入れてね`; } };
+  const keys = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => el("button", { onclick: () => press(d) }, d));
+  show(el("div", { class: "card", style: "text-align:center" },
+    el("h2", {}, "じぶんの番号を入れよう"), view, info,
+    el("div", { class: "pad" }, ...keys,
+      el("button", { class: "clr", onclick: () => { typed = ""; draw(); } }, "けす"),
+      el("button", { onclick: () => press(0) }, "0"),
+      el("button", { class: "go", onclick: go }, "OK"))));
+}
+
+async function camScreen(){
+  let timer = Number(LS.get("tb_timer") || 0), facing = LS.get("tb_facing") || "environment";
+  const view = el("video", { playsinline: true, autoplay: true }); view.muted = true;
+  const count = el("div", { class: "count" }), rec = el("div", { class: "rec hidden" }, "● 0秒");
+  const recBtn = el("button", { class: "recbtn", "aria-label": "ろくが" }, el("i"));
+  const msg = el("div");
+  const fileIn = el("input", { type: "file", accept: "video/*", class: "hidden" });
+  const tv = [0, 3, 5, 10];
+  const tB = tv.map((t) => el("button", { class: t === timer ? "on" : "", onclick: () => { timer = t; LS.set("tb_timer", t); tB.forEach((b, i) => b.classList.toggle("on", tv[i] === t)); } }, t ? t + "秒" : "すぐ"));
+  show(el("div", { class: "card" },
+    el("div", { class: "row", style: "justify-content:space-between;margin-bottom:10px" }, el("h2", { style: "margin:0" }, "動画をとろう"), el("span", { class: "note" }, "60秒まで")),
+    msg, el("div", { class: "cam" }, view, count, rec),
+    el("div", { class: "camrow" },
+      el("div", {}, el("div", { class: "note", style: "margin:0 0 4px" }, "タイマー"), el("div", { class: "seg" }, ...tB)),
+      recBtn,
+      el("button", { class: "btn white right", onclick: async () => { facing = facing === "environment" ? "user" : "environment"; LS.set("tb_facing", facing); await start(); } }, "カメラ切りかえ"))),
+    el("div", { class: "row", style: "justify-content:space-between" },
+      el("button", { class: "btn white", onclick: numScreen }, "← 番号にもどる"),
+      el("button", { class: "btn white", onclick: () => fileIn.click() }, "とってある動画をえらぶ"), fileIn));
+
+  async function start(){
+    stopCam();
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      view.srcObject = stream; view.style.transform = facing === "user" ? "scaleX(-1)" : ""; msg.replaceChildren();
+    } catch (e) { msg.replaceChildren(el("p", { class: "note", style: "color:var(--red);font-weight:800" }, "カメラが使えません。「とってある動画をえらぶ」を使ってね。")); }
+  }
+  await start();
+
+  let recorder = null, chunks = [], t0 = 0, tick = null, busy = false, lock = null;
+  recBtn.onclick = async () => {
+    if (busy) return;
+    if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+    if (!stream) return;
+    busy = true;
+    for (let s = timer; s > 0; s--) { count.textContent = s; beep(660); await new Promise((r) => setTimeout(r, 1000)); if (!stream) { busy = false; return; } }
+    count.textContent = ""; busy = false; beep(1200, 0.25);
+    const types = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp8", "video/webm"];
+    const mime = types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+    try { recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 2500000 } : {}); }
+    catch (e) { msg.replaceChildren(el("p", { class: "note" }, "この端末ではここで録画できません。「とってある動画をえらぶ」を使ってね。")); return; }
+    try { lock = await navigator.wakeLock.request("screen"); } catch (e) {}
+    chunks = [];
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    recorder.onstop = () => {
+      clearInterval(tick); if (!document.body.contains(recBtn)) return; recBtn.classList.remove("on"); rec.classList.add("hidden"); try { lock && lock.release(); } catch (e) {}
+      const type = (recorder.mimeType || mime || "video/mp4").split(";")[0];
+      reviewScreen(new Blob(chunks, { type }));
+    };
+    recorder.start(1000); t0 = Date.now(); recBtn.classList.add("on"); rec.classList.remove("hidden");
+    tick = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); rec.textContent = "● " + s + "秒"; if (s >= 60 && recorder.state === "recording") recorder.stop(); }, 250);
+  };
+  fileIn.onchange = () => { const f = fileIn.files[0]; if (f) reviewScreen(f); };
+}
+
+function reviewScreen(blob){
+  const p = player(blob);
+  const leave = () => p.free();
+  show(el("div", { class: "card" }, el("h2", {}, "見なおしてみよう"),
+      el("p", { class: "note" }, "スローやコマ送りで、手・足・目線をよく見てみよう。"), p),
+    el("div", { class: "card" },
+      el("h2", { style: "font-size:24px" }, "この動画でいい？"),
+      el("div", { class: "row" },
+        el("button", { class: "btn white big", style: "flex:1", onclick: () => { leave(); camScreen(); } }, "もう一度とる"),
+        el("button", { class: "btn red big", style: "flex:1", onclick: () => submit(blob, leave) }, "提出する"))));
+}
+
+async function submit(blob, leave){
+  let list;
+  try { list = await videosOf(num); } catch (e) { return toast("保存できませんでした"); }
+  let replace = null;
+  if (list.length >= MAX) { replace = await pickReplace(list); if (!replace) return; }
+  const thumb = await makeThumb(blob);
+  try {
+    if (replace) await delVideo(replace.id);
+    await putVideo({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), num, blob, type: blob.type || "video/mp4", thumb, createdAt: Date.now(), checked: false });
+  } catch (e) { return toast("保存できませんでした。先生に知らせてね"); }
+  leave();
+  const c = (await videosOf(num)).length;
+  let left = 6;
+  const back = el("button", { class: "btn big", onclick: () => { clearInterval(t); numScreen(); } }, `次の人へ（${left}）`);
+  const t = setInterval(() => { left--; back.textContent = `次の人へ（${left}）`; if (left <= 0) { clearInterval(t); if (mode === "kid") numScreen(); } }, 1000);
+  show(el("div", { class: "card", style: "text-align:center;padding:40px 20px" },
+    el("h2", { style: "font-size:40px" }, "提出しました！"),
+    el("p", { style: "font-size:22px" }, num + "ばんのフォルダ ", dots(c), ` ${c}/${MAX}`),
+    el("div", { style: "margin-top:24px" }, back)));
+}
+
+function pickReplace(list){
+  return new Promise((res) => {
+    let sel = null;
+    const close = (v) => { dlg.classList.add("hidden"); dlg.replaceChildren(); res(v); };
+    const ok = el("button", { class: "btn red", disabled: true, onclick: () => close(sel) }, "入れかえる");
+    const items = list.map((v) => {
+      const it = el("button", { class: "vitem", onclick: () => { sel = v; items.forEach((x) => x.classList.toggle("sel", x === it)); ok.disabled = false; } },
+        el("div", { class: "th", style: v.thumb ? `background-image:url(${v.thumb})` : "" }, v.thumb ? "" : "🎞"), el("div", { class: "meta" }, fmt(v.createdAt)));
+      return it;
+    });
+    dlg.replaceChildren(el("div", { class: "card", style: "max-width:760px" },
+      el("h2", {}, "フォルダがいっぱいです"), el("p", { class: "note" }, "どの動画と入れかえる？（えらんだ動画は消えます）"),
+      el("div", { class: "vlist", style: "grid-template-columns:repeat(3,minmax(0,1fr));gap:10px" }, ...items),
+      el("div", { class: "row", style: "justify-content:center;margin-top:16px" }, el("button", { class: "btn white", onclick: () => close(null) }, "やめる"), ok)));
+    dlg.classList.remove("hidden");
+  });
+}
+
+// ================= 先生 =================
+async function sha(s){ const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("taiiku-box:" + s)); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join(""); }
+
+function pinScreen(){
+  const saved = LS.get("tb_pin");
+  let typed = "", first = "";
+  const title = el("h2", {}, saved ? "先生のPINを入れてください" : "先生用のPIN（4けた）を決めてください");
+  const view = el("div", { class: "numview", style: "letter-spacing:.3em" }, "－－－－");
+  const info = el("p", { class: "note", style: "text-align:center;min-height:28px" }, saved ? "" : "子どもには教えないでください");
+  const draw = () => { view.textContent = "●".repeat(typed.length) + "－".repeat(4 - typed.length); };
+  const press = async (d) => {
+    if (typed.length >= 4) return; typed += d; draw();
+    if (typed.length < 4) return;
+    if (saved) {
+      if (await sha(typed) === saved) return teacherScreen();
+      info.textContent = "PINがちがいます"; typed = ""; setTimeout(draw, 300);
+    } else if (!first) { first = typed; typed = ""; title.textContent = "もう一度入れてください"; setTimeout(draw, 200); }
+    else if (first === typed) { LS.set("tb_pin", await sha(typed)); if (LS.get("tb_pin")) { toast("PINを設定しました"); teacherScreen(); } else info.textContent = "この端末では保存できませんでした"; }
+    else { first = ""; typed = ""; title.textContent = "先生用のPIN（4けた）を決めてください"; info.textContent = "2回の番号がちがいました。もう一度"; setTimeout(draw, 300); }
+  };
+  show(el("div", { class: "card", style: "text-align:center" }, title, view, info,
+    el("div", { class: "pad" }, ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => el("button", { onclick: () => press(d) }, d)),
+      el("button", { class: "clr", onclick: () => { typed = ""; draw(); } }, "けす"), el("button", { onclick: () => press(0) }, "0"),
+      el("button", { class: "clr", onclick: numScreen }, "もどる"))));
+}
+
+let tTab = "box", onlyNew = false;
+async function teacherScreen(){
+  mode = "teacher"; modeBtn.textContent = "子ども画面へ"; who.textContent = "先生"; who.classList.remove("hidden");
+  const body = el("div");
+  show(el("div", { class: "tabs" },
+      el("button", { class: tTab === "box" ? "on" : "", onclick: () => { tTab = "box"; teacherScreen(); } }, "提出ボックス"),
+      el("button", { class: tTab === "set" ? "on" : "", onclick: () => { tTab = "set"; teacherScreen(); } }, "設定")), body);
+  if (tTab === "set") return settings(body);
+  let all = [];
+  try { all = await allVideos(); } catch (e) { body.append(el("div", { class: "card" }, "保存データを読みこめませんでした。")); return; }
+  const by = {}; all.forEach((v) => (by[v.num] = by[v.num] || []).push(v));
+  Object.values(by).forEach((l) => l.sort((a, b) => a.createdAt - b.createdAt));
+  const unchecked = all.filter((v) => !v.checked).length;
+  const toggle = el("button", { class: "btn" + (onlyNew ? "" : " white"), onclick: () => { onlyNew = !onlyNew; teacherScreen(); } }, onlyNew ? "未確認だけ表示中" : "未確認だけ見る");
+  const shelf = el("div", { class: "shelf" });
+  for (let n = 1; n <= cfg.size; n++) {
+    const l = by[n] || []; const nn = l.filter((v) => !v.checked).length;
+    if (onlyNew && !nn) continue;
+    shelf.append(el("button", { class: "cubby" + (l.length ? "" : " empty"), onclick: () => l.length && kidBox(n) },
+      el("div", { class: "n" }, n), nn ? el("span", { class: "new" }, "未確認 " + nn) : null,
+      el("div", { class: "thumbs" }, ...Array.from({ length: MAX }, (_, i) => el("span", { style: l[i] && l[i].thumb ? `background-image:url(${l[i].thumb})` : l[i] ? "background:#8a99b0" : "" })))));
+  }
+  body.append(el("div", { class: "card" },
+    el("div", { class: "row", style: "justify-content:space-between;margin-bottom:12px" },
+      el("div", {}, el("h2", { style: "margin:0" }, "提出ボックス"), el("p", { class: "note", style: "margin:2px 0 0" }, `全${all.length}本・未確認${unchecked}本`)), toggle),
+    shelf.children.length ? shelf : el("p", { class: "note" }, "未確認の動画はありません")));
+}
+
+async function kidBox(n){
+  const list = await videosOf(n);
+  const area = el("div");
+  const tags = new Map(), cards = new Map();
+  const setTag = (v) => { const t = tags.get(v.id); t.className = "tag" + (v.checked ? " ok" : ""); t.textContent = v.checked ? "確認ずみ" : "未確認"; };
+  const items = list.map((v) => {
+    const tag = el("span", {}); tags.set(v.id, tag); setTag(v);
+    const it = el("div", { class: "vitem" },
+      el("button", { class: "th", style: v.thumb ? `background-image:url(${v.thumb})` : "", onclick: () => open(v), "aria-label": "再生" }, "▶"),
+      el("div", { class: "meta" }, el("span", {}, fmt(v.createdAt)), tag));
+    cards.set(v.id, it);
+    return it;
+  });
+  let cur = null;
+  async function open(v, scroll = true){
+    if (cur) cur.free();
+    cur = player(v.blob);
+    if (!v.checked) { v.checked = true; try { await putVideo(v); } catch (e) {} }
+    setTag(v); cards.forEach((c, id) => c.classList.toggle("sel", id === v.id));
+    area.replaceChildren(el("div", { class: "card" }, el("h2", { style: "font-size:24px" }, `${n}ばん　${fmt(v.createdAt)}`), cur,
+      el("div", { class: "row", style: "margin-top:14px" },
+        el("button", { class: "btn", onclick: () => saveFile(v, n) }, "iPadのファイルに保存"),
+        el("button", { class: "btn white", onclick: async () => { v.checked = false; await putVideo(v); setTag(v); toast("未確認にもどしました"); } }, "未確認にもどす"),
+        el("button", { class: "btn red", onclick: async () => { if (await ask("この動画を消しますか？", "消すと元にもどせません。", "消す", true)) { await delVideo(v.id); toast("消しました"); kidBox(n); } } }, "消す"))));
+    if (scroll) area.scrollIntoView({ behavior: "smooth" });
+  }
+  show(el("div", { class: "row", style: "margin-bottom:12px" }, el("button", { class: "btn white", onclick: () => { if (cur) cur.free(); teacherScreen(); } }, "← 提出ボックス")),
+    el("div", { class: "card" }, el("h2", {}, `${n}ばんのフォルダ `, dots(list.length)),
+      list.length ? el("div", { class: "vlist" }, ...items) : el("p", { class: "note" }, "動画はありません")), area);
+  const first = list.find((v) => !v.checked) || list[list.length - 1];
+  if (first) open(first, false);
+}
+
+async function saveFile(v, n){
+  const d = new Date(v.createdAt);
+  const ext = (v.type || "").includes("webm") ? "webm" : (v.type || "").includes("quicktime") ? "mov" : "mp4";
+  const name = `体育ボックス_${String(n).padStart(2, "0")}番_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}_${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}.${ext}`;
+  const file = new File([v.blob], name, { type: v.type || "video/mp4" });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+  } catch (e) { if (e && e.name === "AbortError") return; }
+  const a = el("a", { href: URL.createObjectURL(file), download: name }); document.body.append(a); a.click(); a.remove();
+}
+
+async function settings(body){
+  const size = el("input", { class: "field", type: "number", min: 1, max: 45, value: cfg.size, inputmode: "numeric" });
+  const use = el("div", {}, el("p", { class: "note" }, "使用量を調べています…"));
+  body.append(
+    el("div", { class: "card" }, el("h2", {}, "クラスの人数"),
+      el("div", { class: "row" }, size, el("span", {}, "人"), el("button", { class: "btn", onclick: () => { const v = Math.max(1, Math.min(45, Number(size.value) || 35)); cfg.size = v; LS.set("tb_size", v); toast("保存しました"); } }, "保存"))),
+    el("div", { class: "card" }, el("h2", {}, "保存場所について"),
+      el("p", { class: "note" }, "動画はこのiPadの中だけに保存され、インターネットには送られません。Safariのデータを消したり、長いあいだ開かなかったりすると消えることがあります。ホーム画面に追加して使い、残したい動画は「iPadのファイルに保存」でファイルAppに保存してください。"), use),
+    el("div", { class: "card" }, el("h2", {}, "PINの変更"),
+      el("button", { class: "btn white", onclick: async () => { if (await ask("PINを決めなおしますか？", null, "決めなおす")) { try { localStorage.removeItem("tb_pin"); } catch (e) {} pinScreen(); } } }, "PINを決めなおす")),
+    el("div", { class: "card" }, el("h2", {}, "すべての動画を消す"),
+      el("p", { class: "note" }, "学期や年度の終わりに使います。元にもどせません。"),
+      el("button", { class: "btn red", onclick: async () => {
+        if (!(await ask("すべての動画を消しますか？", "全員分の動画がこのiPadから消えます。", "次へ", true))) return;
+        if (!(await ask("本当に消しますか？", "元にもどせません。", "すべて消す", true))) return;
+        try { await tx("readwrite", (s) => s.clear()); toast("すべて消しました"); } catch (e) { toast("消せませんでした"); }
+      } }, "すべて消す")));
+  try {
+    const all = await allVideos(); const bytes = all.reduce((a, v) => a + (v.blob ? v.blob.size : 0), 0);
+    const est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null;
+    const mb = (b) => (b / 1048576).toFixed(0) + "MB";
+    use.replaceChildren(el("p", { class: "note" }, `動画 ${all.length}本・${mb(bytes)}` + (est && est.quota ? `（使える量の目安 ${mb(est.quota)}）` : "")),
+      est && est.quota ? el("div", { class: "bar" }, el("i", { style: `width:${Math.min(100, (est.usage || bytes) / est.quota * 100).toFixed(1)}%` })) : null);
+  } catch (e) { use.replaceChildren(); }
+}
+
+modeBtn.onclick = () => { if (mode === "kid") pinScreen(); else numScreen(); };
+if (!window.indexedDB) app.append(el("div", { class: "card" }, "この端末では保存ができません。"));
+numScreen();
+}
+</script>
+</body>
+</html>
