@@ -51,8 +51,9 @@ h2{font-size:clamp(24px,3.4vw,32px);line-height:1.15;margin:0 0 14px;font-weight
 </style>
 <header>
   <h1><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="3" y="12" width="34" height="24" rx="4" fill="#fff"/><rect x="3" y="12" width="34" height="8" rx="3" fill="#d9452b"/><rect x="9" y="24" width="22" height="3" rx="1.5" fill="#1d4f91" opacity=".5"/><rect x="9" y="30" width="22" height="3" rx="1.5" fill="#1d4f91" opacity=".5"/><circle cx="20" cy="7" r="4" fill="#f3e2c3"/></svg>体育ボックス</h1>
+  <span class="chip hidden" id="cls"></span>
   <span class="chip hidden" id="who"></span>
-  <button class="tbtn" id="modeBtn">先生</button>
+  <button class="tbtn hidden" id="modeBtn">先生</button>
 </header>
 <main id="app"></main>
 
@@ -134,7 +135,12 @@ const LS = {
   get(k){try{return localStorage.getItem(k)}catch(e){return null}},
   set(k,v){try{localStorage.setItem(k,v)}catch(e){}},
 };
-const cfg = { size: Number(LS.get("tb_size")) || 35 };
+const clsChip = document.getElementById("cls");
+let classes = {};
+try { classes = JSON.parse(LS.get("tb_classes") || "{}") || {}; } catch (e) { classes = {}; }
+let cur = null; // いま開いているクラス
+const saveClasses = () => LS.set("tb_classes", JSON.stringify(classes));
+const cfg = { get size(){ return (cur && classes[cur] && classes[cur].size) || 35; } };
 let stream = null, mode = "kid", num = 0;
 
 // ---------- 端末内の保存（IndexedDB） ----------
@@ -154,8 +160,9 @@ async function tx(mode, fn){
     const out = fn(s); t.oncomplete = () => res(out && out.result !== undefined ? out.result : out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
   });
 }
-const allVideos = () => tx("readonly", (s) => s.getAll());
-const videosOf = async (n) => (await tx("readonly", (s) => s.index("num").getAll(n))).sort((a, b) => a.createdAt - b.createdAt);
+const everyVideo = () => tx("readonly", (s) => s.getAll());
+const allVideos = async () => (await everyVideo()).filter((v) => v.cls === cur);
+const videosOf = async (n) => (await tx("readonly", (s) => s.index("num").getAll(n))).filter((v) => v.cls === cur).sort((a, b) => a.createdAt - b.createdAt);
 const putVideo = (v) => tx("readwrite", (s) => s.put(v));
 const delVideo = (id) => tx("readwrite", (s) => s.delete(id));
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
@@ -231,7 +238,8 @@ function player(blob){
 
 // ================= 子ども =================
 async function numScreen(){
-  mode = "kid"; modeBtn.textContent = "先生"; who.classList.add("hidden"); num = 0;
+  if (!cur) return lockScreen();
+  mode = "kid"; modeBtn.textContent = "先生"; modeBtn.classList.remove("hidden"); who.classList.add("hidden"); num = 0;
   let typed = "";
   const view = el("div", { class: "numview" }, "－", el("small", {}, "ばん"));
   const info = el("p", { class: "note", style: "text-align:center;min-height:28px" });
@@ -328,7 +336,7 @@ async function submit(blob, leave){
   const thumb = await makeThumb(blob);
   try {
     if (replace) await delVideo(replace.id);
-    await putVideo({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), num, blob, type: blob.type || "video/mp4", thumb, createdAt: Date.now(), checked: false });
+    await putVideo({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), cls: cur, num, blob, type: blob.type || "video/mp4", thumb, createdAt: Date.now(), checked: false });
   } catch (e) { return toast("保存できませんでした。先生に知らせてね"); }
   leave();
   const c = (await videosOf(num)).length;
@@ -362,27 +370,83 @@ function pickReplace(list){
 // ================= 先生 =================
 async function sha(s){ const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("taiiku-box:" + s)); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join(""); }
 
-function pinScreen(){
-  const saved = LS.get("tb_pin");
-  let typed = "", first = "";
-  const title = el("h2", {}, saved ? "先生のPINを入れてください" : "先生用のPIN（4けた）を決めてください");
+// 4けたの番号パッド（パスコード用）
+function codePad(titleText, infoText, onCode, back){
+  let typed = "";
+  const title = el("h2", {}, titleText);
   const view = el("div", { class: "numview", style: "letter-spacing:.3em" }, "－－－－");
-  const info = el("p", { class: "note", style: "text-align:center;min-height:28px" }, saved ? "" : "子どもには教えないでください");
+  const info = el("p", { class: "note", style: "text-align:center;min-height:28px" }, infoText || "");
   const draw = () => { view.textContent = "●".repeat(typed.length) + "－".repeat(4 - typed.length); };
-  const press = async (d) => {
-    if (typed.length >= 4) return; typed += d; draw();
-    if (typed.length < 4) return;
-    if (saved) {
-      if (await sha(typed) === saved) return teacherScreen();
-      info.textContent = "PINがちがいます"; typed = ""; setTimeout(draw, 300);
-    } else if (!first) { first = typed; typed = ""; title.textContent = "もう一度入れてください"; setTimeout(draw, 200); }
-    else if (first === typed) { LS.set("tb_pin", await sha(typed)); if (LS.get("tb_pin")) { toast("PINを設定しました"); teacherScreen(); } else info.textContent = "この端末では保存できませんでした"; }
-    else { first = ""; typed = ""; title.textContent = "先生用のPIN（4けた）を決めてください"; info.textContent = "2回の番号がちがいました。もう一度"; setTimeout(draw, 300); }
-  };
+  const ui = { title, info, reset(msg){ typed = ""; if (msg != null) info.textContent = msg; setTimeout(draw, 250); } };
+  const press = (d) => { if (typed.length >= 4) return; typed += d; draw(); if (typed.length === 4) onCode(typed, ui); };
   show(el("div", { class: "card", style: "text-align:center" }, title, view, info,
     el("div", { class: "pad" }, ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => el("button", { onclick: () => press(d) }, d)),
       el("button", { class: "clr", onclick: () => { typed = ""; draw(); } }, "けす"), el("button", { onclick: () => press(0) }, "0"),
-      el("button", { class: "clr", onclick: numScreen }, "もどる"))));
+      back ? el("button", { class: "clr", onclick: back[1] }, back[0]) : el("span"))));
+  return ui;
+}
+const findClass = (h) => Object.keys(classes).find((id) => classes[id].hash === h);
+const clsName = (id) => (classes[id] && classes[id].name) || "クラス";
+
+function lockScreen(){
+  cur = null; mode = "lock"; num = 0;
+  modeBtn.classList.add("hidden"); who.classList.add("hidden"); clsChip.classList.add("hidden");
+  codePad("クラスのパスコードを入れてください", "先生が入れます（4けた）", async (code, ui) => {
+    const h = await sha(code); const id = findClass(h);
+    if (id) return enterClass(id);
+    const name = await askName();
+    if (name === null) return ui.reset("");
+    codePad("確認のため、もう一度入れてください", "「" + (name || "新しいクラス") + "」のパスコード", async (c2, ui2) => {
+      if (c2 !== code) { ui2.reset("パスコードがちがいます。最初からやりなおしてください"); setTimeout(lockScreen, 1400); return; }
+      const first = !Object.keys(classes).length;
+      const nid = "c" + Date.now().toString(36);
+      classes[nid] = { name, size: 35, hash: h, made: Date.now() }; saveClasses();
+      if (!LS.get("tb_classes")) { toast("この端末では保存できませんでした"); return lockScreen(); }
+      if (first) await adoptOrphans(nid);
+      toast("「" + clsName(nid) + "」を作りました"); enterClass(nid);
+    }, ["やめる", lockScreen]);
+  });
+}
+
+function askName(){
+  return new Promise((res) => {
+    const input = el("input", { class: "field", style: "width:100%;margin-top:8px", placeholder: "例）4年2組", maxlength: 20 });
+    const close = (v) => { dlg.classList.add("hidden"); dlg.replaceChildren(); res(v); };
+    dlg.replaceChildren(el("div", { class: "card" }, el("h2", {}, "新しいクラスを作りますか？"),
+      el("p", { class: "note" }, "このパスコードのクラスはまだありません。作る場合はクラスの名前を入れてください。"), input,
+      el("div", { class: "row", style: "justify-content:center;margin-top:16px" },
+        el("button", { class: "btn white", onclick: () => close(null) }, "やめる"),
+        el("button", { class: "btn", onclick: () => close(input.value.trim().slice(0, 20)) }, "作る"))));
+    dlg.classList.remove("hidden"); setTimeout(() => input.focus(), 50);
+  });
+}
+
+// 以前の版で保存した動画（クラスなし）を最初のクラスに入れる
+async function adoptOrphans(id){
+  try { const all = await everyVideo(); for (const v of all) if (!v.cls) { v.cls = id; await putVideo(v); } } catch (e) {}
+}
+
+function enterClass(id){
+  cur = id; clsChip.textContent = clsName(id); clsChip.classList.remove("hidden");
+  numScreen();
+}
+
+function pinScreen(){
+  codePad("先生の画面に入ります", "「" + clsName(cur) + "」のパスコードを入れてください", async (code, ui) => {
+    if (await sha(code) === classes[cur].hash) return teacherScreen();
+    ui.reset("パスコードがちがいます");
+  }, ["もどる", numScreen]);
+}
+
+function changeCode(){
+  codePad("新しいパスコードを入れてください", "4けた・ほかのクラスと同じ番号は使えません", async (code, ui) => {
+    const h = await sha(code); const other = findClass(h);
+    if (other && other !== cur) return ui.reset("その番号はほかのクラスで使われています");
+    codePad("もう一度入れてください", "", async (c2, ui2) => {
+      if (c2 !== code) { ui2.reset("番号がちがいました"); setTimeout(changeCode, 1200); return; }
+      classes[cur].hash = h; saveClasses(); toast("パスコードを変えました"); tTab = "set"; teacherScreen();
+    }, ["やめる", teacherScreen]);
+  }, ["やめる", teacherScreen]);
 }
 
 let tTab = "box", onlyNew = false;
@@ -391,7 +455,8 @@ async function teacherScreen(){
   const body = el("div");
   show(el("div", { class: "tabs" },
       el("button", { class: tTab === "box" ? "on" : "", onclick: () => { tTab = "box"; teacherScreen(); } }, "提出ボックス"),
-      el("button", { class: tTab === "set" ? "on" : "", onclick: () => { tTab = "set"; teacherScreen(); } }, "設定")), body);
+      el("button", { class: tTab === "set" ? "on" : "", onclick: () => { tTab = "set"; teacherScreen(); } }, "設定"),
+      el("button", { onclick: () => { tTab = "box"; lockScreen(); } }, "クラス切りかえ")), body);
   if (tTab === "set") return settings(body);
   let all = [];
   try { all = await allVideos(); } catch (e) { body.append(el("div", { class: "card" }, "保存データを読みこめませんでした。")); return; }
@@ -459,20 +524,25 @@ async function saveFile(v, n){
 
 async function settings(body){
   const size = el("input", { class: "field", type: "number", min: 1, max: 45, value: cfg.size, inputmode: "numeric" });
+  const cname = el("input", { class: "field", style: "width:220px", maxlength: 20, value: classes[cur].name || "", placeholder: "例）4年2組" });
   const use = el("div", {}, el("p", { class: "note" }, "使用量を調べています…"));
   body.append(
-    el("div", { class: "card" }, el("h2", {}, "クラスの人数"),
-      el("div", { class: "row" }, size, el("span", {}, "人"), el("button", { class: "btn", onclick: () => { const v = Math.max(1, Math.min(45, Number(size.value) || 35)); cfg.size = v; LS.set("tb_size", v); toast("保存しました"); } }, "保存"))),
+    el("div", { class: "card" }, el("h2", {}, "クラスの名前と人数"),
+      el("div", { class: "row" }, cname, size, el("span", {}, "人"), el("button", { class: "btn", onclick: () => {
+        classes[cur].size = Math.max(1, Math.min(45, Number(size.value) || 35)); classes[cur].name = cname.value.trim().slice(0, 20);
+        saveClasses(); clsChip.textContent = clsName(cur); toast("保存しました");
+      } }, "保存"))),
     el("div", { class: "card" }, el("h2", {}, "保存場所について"),
       el("p", { class: "note" }, "動画はこのiPadの中だけに保存され、インターネットには送られません。Safariのデータを消したり、長いあいだ開かなかったりすると消えることがあります。ホーム画面に追加して使い、残したい動画は「iPadのファイルに保存」でファイルAppに保存してください。"), use),
-    el("div", { class: "card" }, el("h2", {}, "PINの変更"),
-      el("button", { class: "btn white", onclick: async () => { if (await ask("PINを決めなおしますか？", null, "決めなおす")) { try { localStorage.removeItem("tb_pin"); } catch (e) {} pinScreen(); } } }, "PINを決めなおす")),
-    el("div", { class: "card" }, el("h2", {}, "すべての動画を消す"),
-      el("p", { class: "note" }, "学期や年度の終わりに使います。元にもどせません。"),
+    el("div", { class: "card" }, el("h2", {}, "パスコードの変更"),
+      el("p", { class: "note" }, "このクラスに入るときと、先生の画面に入るときに使う4けたの番号です。"),
+      el("button", { class: "btn white", onclick: changeCode }, "パスコードを変える")),
+    el("div", { class: "card" }, el("h2", {}, "このクラスの動画をすべて消す"),
+      el("p", { class: "note" }, "学期や年度の終わりに使います。ほかのクラスの動画は消えません。元にもどせません。"),
       el("button", { class: "btn red", onclick: async () => {
-        if (!(await ask("すべての動画を消しますか？", "全員分の動画がこのiPadから消えます。", "次へ", true))) return;
+        if (!(await ask("すべての動画を消しますか？", "「" + clsName(cur) + "」の全員分の動画がこのiPadから消えます。", "次へ", true))) return;
         if (!(await ask("本当に消しますか？", "元にもどせません。", "すべて消す", true))) return;
-        try { await tx("readwrite", (s) => s.clear()); toast("すべて消しました"); } catch (e) { toast("消せませんでした"); }
+        try { for (const v of await allVideos()) await delVideo(v.id); toast("すべて消しました"); } catch (e) { toast("消せませんでした"); }
       } }, "すべて消す")));
   try {
     const all = await allVideos(); const bytes = all.reduce((a, v) => a + (v.blob ? v.blob.size : 0), 0);
@@ -484,8 +554,16 @@ async function settings(body){
 }
 
 modeBtn.onclick = () => { if (mode === "kid") pinScreen(); else numScreen(); };
-if (!window.indexedDB) app.append(el("div", { class: "card" }, "この端末では保存ができません。"));
-numScreen();
+// 以前の版（先生PINだけ）からの引きつぎ：そのPINを最初のクラスのパスコードにする
+(async () => {
+  if (!Object.keys(classes).length && LS.get("tb_pin")) {
+    const id = "c" + Date.now().toString(36);
+    classes[id] = { name: "", size: Number(LS.get("tb_size")) || 35, hash: LS.get("tb_pin"), made: Date.now() }; saveClasses();
+    await adoptOrphans(id);
+  }
+  if (!window.indexedDB) app.append(el("div", { class: "card" }, "この端末では保存ができません。"));
+  else lockScreen();
+})();
 }
 </script>
 </body>
