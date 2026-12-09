@@ -179,7 +179,16 @@ async function tx(mode, fn){
   });
 }
 const everyVideo = () => tx("readonly", (s) => s.getAll());
-const allVideos = async () => (await everyVideo()).filter((v) => v.cls === cur);
+const allVideos = async () => (await everyVideo()).filter((v) => v.cls === cur && v.kind !== "model");
+const modelsOf = async () => (await everyVideo()).filter((v) => v.cls === cur && v.kind === "model").sort((a, b) => a.createdAt - b.createdAt);
+// お手本を1つえらぶ（1つしかなければそれ）
+async function pickModel(){
+  let ms = []; try { ms = await modelsOf(); } catch (e) {}
+  if (!ms.length) return null;
+  if (ms.length === 1) return ms[0];
+  const r = await pickVideos(ms, 1, "どのお手本とならべる？", "1つえらんでね", "ならべる");
+  return r ? r[0] : null;
+}
 const videosOf = async (n) => (await tx("readonly", (s) => s.index("num").getAll(n))).filter((v) => v.cls === cur).sort((a, b) => a.createdAt - b.createdAt);
 const putVideo = (v) => tx("readwrite", (s) => s.put(v));
 const delVideo = (id) => tx("readwrite", (s) => s.delete(id));
@@ -279,7 +288,8 @@ async function numScreen(){
       el("button", { class: "go", onclick: go }, "OK"))));
 }
 
-async function camScreen(){
+async function camScreen(opts = {}){
+  const onDone = opts.onDone || reviewScreen, onBack = opts.onBack || kidHome;
   let timer = Number(LS.get("tb_timer") || 0), facing = LS.get("tb_facing") || "environment";
   const view = el("video", { playsinline: true, autoplay: true }); view.muted = true;
   const count = el("div", { class: "count" }), rec = el("div", { class: "rec hidden" }, "● 0秒");
@@ -289,14 +299,14 @@ async function camScreen(){
   const tv = [0, 3, 5, 10];
   const tB = tv.map((t) => el("button", { class: t === timer ? "on" : "", onclick: () => { timer = t; LS.set("tb_timer", t); tB.forEach((b, i) => b.classList.toggle("on", tv[i] === t)); } }, t ? t + "秒" : "すぐ"));
   show(el("div", { class: "card" },
-    el("div", { class: "row", style: "justify-content:space-between;margin-bottom:10px" }, el("h2", { style: "margin:0" }, "動画をとろう"), el("span", { class: "note" }, "60秒まで")),
+    el("div", { class: "row", style: "justify-content:space-between;margin-bottom:10px" }, el("h2", { style: "margin:0" }, opts.title || "動画をとろう"), el("span", { class: "note" }, "60秒まで")),
     msg, el("div", { class: "cam" }, view, count, rec),
     el("div", { class: "camrow" },
       el("div", {}, el("div", { class: "note", style: "margin:0 0 4px" }, "タイマー"), el("div", { class: "seg" }, ...tB)),
       recBtn,
       el("button", { class: "btn white right", onclick: async () => { facing = facing === "environment" ? "user" : "environment"; LS.set("tb_facing", facing); await start(); } }, "カメラ切りかえ"))),
     el("div", { class: "row", style: "justify-content:space-between" },
-      el("button", { class: "btn white", onclick: kidHome }, "← もどる"),
+      el("button", { class: "btn white", onclick: onBack }, "← もどる"),
       el("button", { class: "btn white", onclick: () => fileIn.click() }, "とってある動画をえらぶ"), fileIn));
 
   async function start(){
@@ -326,12 +336,12 @@ async function camScreen(){
     recorder.onstop = () => {
       clearInterval(tick); if (!document.body.contains(recBtn)) return; recBtn.classList.remove("on"); rec.classList.add("hidden"); try { lock && lock.release(); } catch (e) {}
       const type = (recorder.mimeType || mime || "video/mp4").split(";")[0];
-      reviewScreen(new Blob(chunks, { type }));
+      onDone(new Blob(chunks, { type }));
     };
     recorder.start(1000); t0 = Date.now(); recBtn.classList.add("on"); rec.classList.remove("hidden");
     tick = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); rec.textContent = "● " + s + "秒"; if (s >= 60 && recorder.state === "recording") recorder.stop(); }, 250);
   };
-  fileIn.onchange = () => { const f = fileIn.files[0]; if (f) reviewScreen(f); };
+  fileIn.onchange = () => { const f = fileIn.files[0]; if (f) onDone(f); };
 }
 
 async function reviewScreen(blob){
@@ -345,8 +355,14 @@ async function reviewScreen(blob){
     leave();
     compareScreen([{ blob: pick[0].blob, label: "前", when: fmt(pick[0].createdAt) }, { blob, label: "今", when: "とったばかり" }], () => reviewScreen(blob));
   } }, "前の動画とならべて見る") : null;
+  let hasModel = false; try { hasModel = (await modelsOf()).length > 0; } catch (e) {}
+  const modelBtn = hasModel ? el("button", { class: "btn white", style: "margin-top:12px;width:100%", onclick: async () => {
+    const m = await pickModel(); if (!m) return;
+    leave();
+    compareScreen([{ blob: m.blob, label: "お手本", when: m.title }, { blob, label: "今", when: "とったばかり" }], () => reviewScreen(blob));
+  } }, "お手本とならべて見る") : null;
   show(el("div", { class: "card" }, el("h2", {}, "見なおしてみよう"),
-      el("p", { class: "note" }, "スローやコマ送りで、手・足・目線をよく見てみよう。"), p, cmpBtn),
+      el("p", { class: "note" }, "スローやコマ送りで、手・足・目線をよく見てみよう。"), p, modelBtn, cmpBtn),
     el("div", { class: "card" },
       el("h2", { style: "font-size:24px" }, "この動画でいい？"),
       el("div", { class: "row" },
@@ -386,7 +402,7 @@ function pickVideos(list, count, title, note, okLabel, danger){
         if (sel.includes(v)) sel = sel.filter((x) => x !== v);
         else { sel.push(v); if (sel.length > count) sel.shift(); }
         items.forEach((x, i) => x.classList.toggle("sel", sel.includes(list[i]))); ok.disabled = sel.length !== count;
-      } }, el("div", { class: "th", style: v.thumb ? `background-image:url(${v.thumb})` : "" }, v.thumb ? "" : "🎞"), el("div", { class: "meta" }, fmt(v.createdAt)));
+      } }, el("div", { class: "th", style: v.thumb ? `background-image:url(${v.thumb})` : "" }, v.thumb ? "" : "🎞"), el("div", { class: "meta" }, v.title || fmt(v.createdAt)));
       return it;
     });
     dlg.replaceChildren(el("div", { class: "card", style: "max-width:760px" },
@@ -417,8 +433,8 @@ async function kidHome(){
 }
 
 async function folderScreen(){
-  let list = [];
-  try { list = await videosOf(num); } catch (e) {}
+  let list = [], hasModel = false;
+  try { list = await videosOf(num); hasModel = (await modelsOf()).length > 0; } catch (e) {}
   const area = el("div");
   let pl = null;
   const free = () => { if (pl) { pl.free(); pl = null; } };
@@ -428,7 +444,11 @@ async function folderScreen(){
   function open(v, scroll = true){
     free(); pl = player(v.blob);
     cards.forEach((c, i) => c.classList.toggle("sel", list[i] === v));
-    area.replaceChildren(el("div", { class: "card" }, el("h2", { style: "font-size:24px" }, fmt(v.createdAt) + " の動画"), pl));
+    area.replaceChildren(el("div", { class: "card" }, el("h2", { style: "font-size:24px" }, fmt(v.createdAt) + " の動画"), pl,
+      hasModel ? el("button", { class: "btn white", style: "margin-top:12px;width:100%", onclick: async () => {
+        const m = await pickModel(); if (!m) return;
+        free(); compareScreen([{ blob: m.blob, label: "お手本", when: m.title }, { blob: v.blob, label: "じぶん", when: fmt(v.createdAt) }], folderScreen);
+      } }, "この動画をお手本とならべる") : null));
     if (scroll) area.scrollIntoView({ behavior: "smooth" });
   }
   const cmp = list.length >= 2 ? el("button", { class: "btn", onclick: async () => {
@@ -457,7 +477,7 @@ function compareScreen(items, onBack){
     v.addEventListener("loadedmetadata", () => { if (!isFinite(v.duration)) { const fix = () => { v.removeEventListener("timeupdate", fix); v.currentTime = 0; }; v.addEventListener("timeupdate", fix); v.currentTime = 1e9; } });
     seek.addEventListener("input", () => { if (dur()) { v.pause(); v.currentTime = seek.value / 1000 * dur(); moved = true; } });
     const box = el("div", { class: "cside" },
-      el("div", { class: "lab" }, el("b", { class: it.label === "今" || it.label === "あと" ? "" : "old" }, it.label), el("span", {}, it.when)),
+      el("div", { class: "lab" }, el("b", { class: it.label === "前" || it.label === "お手本" ? "old" : "" }, it.label), el("span", {}, it.when)),
       v, el("div", { class: "seekrow", style: "margin:0 2px" }, seek, time),
       el("div", { class: "mini" }, el("button", { onclick: () => step(-1) }, "◀ 1コマ"), el("button", { onclick: () => step(1) }, "1コマ ▶")));
     return { v, url, box, dur };
@@ -527,18 +547,18 @@ function lockScreen(){
   });
 }
 
-function askName(){
+function askText(title, note, placeholder, okLabel, value){
   return new Promise((res) => {
-    const input = el("input", { class: "field", style: "width:100%;margin-top:8px", placeholder: "例）4年2組", maxlength: 20 });
+    const input = el("input", { class: "field", style: "width:100%;margin-top:8px", placeholder, maxlength: 20 }); input.value = value || "";
     const close = (v) => { dlg.classList.add("hidden"); dlg.replaceChildren(); res(v); };
-    dlg.replaceChildren(el("div", { class: "card" }, el("h2", {}, "新しいクラスを作りますか？"),
-      el("p", { class: "note" }, "このパスコードのクラスはまだありません。作る場合はクラスの名前を入れてください。"), input,
+    dlg.replaceChildren(el("div", { class: "card" }, el("h2", {}, title), note ? el("p", { class: "note" }, note) : null, input,
       el("div", { class: "row", style: "justify-content:center;margin-top:16px" },
         el("button", { class: "btn white", onclick: () => close(null) }, "やめる"),
-        el("button", { class: "btn", onclick: () => close(input.value.trim().slice(0, 20)) }, "作る"))));
+        el("button", { class: "btn", onclick: () => close(input.value.trim().slice(0, 20)) }, okLabel))));
     dlg.classList.remove("hidden"); setTimeout(() => input.focus(), 50);
   });
 }
+const askName = () => askText("新しいクラスを作りますか？", "このパスコードのクラスはまだありません。作る場合はクラスの名前を入れてください。", "例）4年2組", "作る");
 
 // 以前の版で保存した動画（クラスなし）を最初のクラスに入れる
 async function adoptOrphans(id){
@@ -552,7 +572,7 @@ function enterClass(id){
 
 function pinScreen(){
   codePad("先生の画面に入ります", "「" + clsName(cur) + "」のパスコードを入れてください", async (code, ui) => {
-    if (await sha(code) === classes[cur].hash) return teacherScreen();
+    if (await sha(code) === classes[cur].hash) { tTab = "box"; return teacherScreen(); }
     ui.reset("パスコードがちがいます");
   }, ["もどる", numScreen]);
 }
@@ -574,9 +594,11 @@ async function teacherScreen(){
   const body = el("div");
   show(el("div", { class: "tabs" },
       el("button", { class: tTab === "box" ? "on" : "", onclick: () => { tTab = "box"; teacherScreen(); } }, "提出ボックス"),
+      el("button", { class: tTab === "model" ? "on" : "", onclick: () => { tTab = "model"; teacherScreen(); } }, "お手本"),
       el("button", { class: tTab === "set" ? "on" : "", onclick: () => { tTab = "set"; teacherScreen(); } }, "設定"),
       el("button", { onclick: () => { tTab = "box"; lockScreen(); } }, "クラス切りかえ")), body);
   if (tTab === "set") return settings(body);
+  if (tTab === "model") return modelsView(body);
   let all = [];
   try { all = await allVideos(); } catch (e) { body.append(el("div", { class: "card" }, "保存データを読みこめませんでした。")); return; }
   const by = {}; all.forEach((v) => (by[v.num] = by[v.num] || []).push(v));
@@ -619,6 +641,7 @@ async function kidBox(n){
     area.replaceChildren(el("div", { class: "card" }, el("h2", { style: "font-size:24px" }, `${n}ばん　${fmt(v.createdAt)}`), cur,
       el("div", { class: "row", style: "margin-top:14px" },
         el("button", { class: "btn", onclick: () => saveFile(v, n) }, "iPadのファイルに保存"),
+        el("button", { class: "btn white", onclick: async () => { const m = await pickModel(); if (!m) return toast("お手本がまだありません（「お手本」タブで登録）"); if (cur) cur.free(); compareScreen([{ blob: m.blob, label: "お手本", when: m.title }, { blob: v.blob, label: n + "ばん", when: fmt(v.createdAt) }], () => kidBox(n)); } }, "お手本とならべる"),
         el("button", { class: "btn white", onclick: async () => { v.checked = false; await putVideo(v); setTag(v); toast("未確認にもどしました"); } }, "未確認にもどす"),
         el("button", { class: "btn red", onclick: async () => { if (await ask("この動画を消しますか？", "消すと元にもどせません。", "消す", true)) { await delVideo(v.id); toast("消しました"); kidBox(n); } } }, "消す"))));
     if (scroll) area.scrollIntoView({ behavior: "smooth" });
@@ -646,6 +669,50 @@ async function saveFile(v, n){
     if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
   } catch (e) { if (e && e.name === "AbortError") return; }
   const a = el("a", { href: URL.createObjectURL(file), download: name }); document.body.append(a); a.click(); a.remove();
+}
+
+// ---------- お手本 ----------
+const backToModels = () => { tTab = "model"; teacherScreen(); };
+async function modelsView(body){
+  let ms = [];
+  try { ms = await modelsOf(); } catch (e) {}
+  const fileIn = el("input", { type: "file", accept: "video/*", class: "hidden" });
+  fileIn.onchange = () => { const f = fileIn.files[0]; if (f) modelReview(f); };
+  const area = el("div");
+  let pl = null;
+  const cards = ms.map((m) => el("div", { class: "vitem" },
+    el("button", { class: "th", style: m.thumb ? `background-image:url(${m.thumb})` : "", "aria-label": "再生", onclick: () => {
+      if (pl) pl.free(); pl = player(m.blob);
+      cards.forEach((c, i) => c.classList.toggle("sel", ms[i] === m));
+      area.replaceChildren(el("div", { class: "card" }, el("h2", { style: "font-size:24px" }, m.title), pl,
+        el("div", { class: "row", style: "margin-top:14px" },
+          el("button", { class: "btn white", onclick: async () => { const t = await askText("お手本の名前", null, "例）開脚とび", "かえる", m.title); if (t) { m.title = t; await putVideo(m); toast("名前をかえました"); backToModels(); } } }, "名前をかえる"),
+          el("button", { class: "btn red", onclick: async () => { if (await ask("このお手本を消しますか？", m.title, "消す", true)) { await delVideo(m.id); toast("消しました"); backToModels(); } } }, "消す"))));
+      area.scrollIntoView({ behavior: "smooth" });
+    } }, "▶"),
+    el("div", { class: "meta" }, el("b", {}, m.title))));
+  body.append(el("div", { class: "card" },
+      el("h2", {}, "お手本動画"),
+      el("p", { class: "note" }, "ここに入れた動画は、子どもが自分の動画とならべて見くらべられます。運動の名前をつけて登録してください（例：開脚とび、後転）。"),
+      el("div", { class: "row", style: "margin:12px 0" },
+        el("button", { class: "btn", onclick: () => camScreen({ title: "お手本をとる", onDone: modelReview, onBack: backToModels }) }, "カメラでとる"),
+        el("button", { class: "btn white", onclick: () => fileIn.click() }, "とってある動画からえらぶ"), fileIn),
+      ms.length ? el("div", { class: "vlist" }, ...cards) : el("p", { class: "note" }, "まだお手本はありません")), area);
+}
+
+function modelReview(blob){
+  const p = player(blob);
+  show(el("div", { class: "card" }, el("h2", {}, "この動画をお手本にしますか？"), p,
+    el("div", { class: "row", style: "margin-top:14px" },
+      el("button", { class: "btn white big", style: "flex:1", onclick: () => { p.free(); backToModels(); } }, "やめる"),
+      el("button", { class: "btn big", style: "flex:1", onclick: async () => {
+        const title = await askText("お手本の名前", "子どもがえらぶときに表示されます。", "例）開脚とび", "登録する");
+        if (title === null) return;
+        const thumb = await makeThumb(blob);
+        try { await putVideo({ id: "m" + Date.now().toString(36), cls: cur, kind: "model", num: 0, title: title || "お手本", blob, type: blob.type || "video/mp4", thumb, createdAt: Date.now() }); }
+        catch (e) { return toast("保存できませんでした"); }
+        p.free(); toast("お手本を登録しました"); backToModels();
+      } }, "お手本にする"))));
 }
 
 async function settings(body){
